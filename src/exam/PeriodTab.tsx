@@ -31,7 +31,7 @@ export default function PeriodTab() {
   const [selectedUser, setSelectedUser] = useState('전체 수험자');
   const [testerGroups, setTesterGroups] = useState<TesterGroup[]>([]);
 
-  const userList = ['전체 수험자', '정진명', '정민규', '강지원', '강지우','이예은','이예찬', '언노운'];
+  const userList = ['전체 수험자', '정진명', '정민규','오리온','이예은','이예찬', '강지원', '강지우', '언노운'];
 
   const fetchTestData = async () => {
     try {

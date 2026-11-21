@@ -36,7 +36,7 @@ export default function MonthlyTab() {
   // 총 풀이 횟수 상세 모달 팝업 상태 관리
   const [isSolveModalOpen, setIsSolveModalOpen] = useState(false);
 
-  const userList = ['정진명', '정민규', '강지원', '강지우','이예은','이예찬','언노운'];
+  const userList = ['정진명', '정민규','이예은','이예찬', '오리온', '강지원', '강지우','언노운'];
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth() + 1;
