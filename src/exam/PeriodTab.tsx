@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import SubjectStatGroupList, { type SubjectItem } from '../components/SubjectStatGroupList';
+import UserSelectFilter from '../components/UserSelectFilter';
 
 export interface TesterGroup {
   TESTER: string;
@@ -30,8 +31,6 @@ export default function PeriodTab() {
   const [subjectQuery, setSubjectQuery] = useState('');
   const [selectedUser, setSelectedUser] = useState('전체 수험자');
   const [testerGroups, setTesterGroups] = useState<TesterGroup[]>([]);
-
-  const userList = ['전체 수험자', '정진명', '정민규','이예은','이예찬','오리온', '강지원', '강지우', '언노운'];
 
   const fetchTestData = async () => {
     try {
@@ -129,17 +128,11 @@ export default function PeriodTab() {
 
           {/* 수험자 필터 */}
           <div className="flex items-center gap-2">
-            <span className="shrink-0 w-12 text-sm font-medium text-gray-700">수험자</span>
-            <div className="flex-1 relative">
-              <select
-                value={selectedUser}
-                onChange={(e) => setSelectedUser(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-gray-300 rounded-xl text-sm focus:outline-none focus:border-blue-500 shadow-sm cursor-pointer"
-              >
-                {userList.map((user, idx) => (
-                  <option key={idx} value={user}>{user}</option>
-                ))}
-              </select>
+            <div className="flex-1">
+              <UserSelectFilter
+                selectedUser={selectedUser}
+                onChangeUser={setSelectedUser}
+              />
             </div>
             <button
               type="button"

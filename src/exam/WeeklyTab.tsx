@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import StatusFilter from '../components/StatusFilter';
 import DateRangeFilter from '../components/DateRangeFilter';
-import UserSelectFilter from '../components/UserSelectFilter';
+import UserSelectFilter, { DEFAULT_USER_LIST } from '../components/UserSelectFilter';
 import RecordList from '../components/RecordList';
 import type { RecordType } from '../types/record'; 
 
@@ -66,8 +66,6 @@ export default function WeeklyTab() {
   const [isEditMode, setIsEditMode] = useState(false);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
-
-  const userList = ['전체 수험자', '정진명', '정민규','이예은','이예찬','오리온','강지원','강지우','언노운'];
 
   const { monday, sunday } = getWeekBoundaries(currentDate);
   const dateRangeText = `${monday.getMonth() + 1}/${String(monday.getDate()).padStart(2, '0')} ~ ${sunday.getMonth() + 1}/${String(sunday.getDate()).padStart(2, '0')}`;
@@ -244,7 +242,6 @@ export default function WeeklyTab() {
           <div className="flex items-center gap-2">
             <div className="flex-1">
               <UserSelectFilter
-                users={userList}
                 selectedUser={selectedUser}
                 onChangeUser={setSelectedUser}
               />
@@ -308,7 +305,7 @@ export default function WeeklyTab() {
           <RecordList 
             records={records} 
             isEditMode={isEditMode}
-            userList={userList}
+            userList={[...DEFAULT_USER_LIST]}
             onUserChange={handleUserChange}
             onStatusToggle={handleStatusToggle}
           />

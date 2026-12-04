@@ -1,9 +1,11 @@
 // src/exam/MonthlyTab.tsx
 import { useState, useEffect, useCallback } from 'react';
-import UserSelectFilter from '../components/UserSelectFilter';
+import UserSelectFilter, { DEFAULT_USER_LIST } from '../components/UserSelectFilter';
 import MonthlyDetailLayer from '../exam/MonthlyDetailLayer';
 import MonthlySubjectLayer from './MonthlySubjectLayer'; // 과목 수 상세 레이어 임포트
-import MonthlySolveCountLayer from './MonthlySolveCountLayer'; // 총 풀이 횟수 상세 레이어 임포트[cite: 3]
+import MonthlySolveCountLayer from './MonthlySolveCountLayer'; // 총 풀이 횟수 상세 레이어 임포트
+
+const MONTHLY_USER_LIST = DEFAULT_USER_LIST.filter((user) => user !== '전체 수험자');
 
 export default function MonthlyTab() {
   const [selectedUser, setSelectedUser] = useState('정진명');
@@ -35,8 +37,6 @@ export default function MonthlyTab() {
 
   // 총 풀이 횟수 상세 모달 팝업 상태 관리
   const [isSolveModalOpen, setIsSolveModalOpen] = useState(false);
-
-  const userList = ['정진명', '정민규','이예은','이예찬', '오리온', '강지원', '강지우','언노운'];
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth() + 1;
@@ -136,7 +136,7 @@ export default function MonthlyTab() {
         <div className="flex items-center gap-2">
           <div className="flex-1">
             <UserSelectFilter
-              users={userList}
+              users={MONTHLY_USER_LIST}
               selectedUser={selectedUser}
               onChangeUser={setSelectedUser}
             />

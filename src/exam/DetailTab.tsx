@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import DateRangeFilter from '../components/DateRangeFilter';
 import UserSelectFilter from '../components/UserSelectFilter';
-import { getScoreColor } from '../utils/scoreUtils'; // ⭐️ 공통 유틸 함수 임포트[cite: 7]
+import { getScoreColor } from '../utils/scoreUtils'; // ⭐️ 공통 유틸 함수 임포트[cite: 12]
 
 interface ApiResponseItem {
   SEQ: number;
@@ -16,12 +16,17 @@ interface ApiResponseItem {
   DURATION: string;
   CREATED_AT: string;
   USE_YN: string;
+  MODE?: string;
 }
+
+type QuestionType = '주' | '객';
 
 interface DetailSummaryItem {
   title: string;
   count: number;
-  maxScore: number;
+  subjectiveMaxScore: number | null; // 주관식 최고 점수
+  objectiveMaxScore: number | null;  // 객관식 최고 점수
+  overallMaxScore: number;           // 모드 구분 없을 때 대비 최고 점수
   status: string;
 }
 
@@ -72,14 +77,73 @@ const modePriority: { [key: string]: number } = {
   '객관식': 6,
 };
 
+// MODE 값이 '주관식'으로 시작하면 '주', '객관식'으로 시작하면 '객'
+const parseQuestionType = (mode?: string): QuestionType | null => {
+  const trimmed = (mode || '').trim();
+  if (trimmed.startsWith('주관식')) return '주';
+  if (trimmed.startsWith('객관식')) return '객';
+  return null;
+};
+
+function QuestionTypeBadge({ type }: { type: QuestionType }) {
+  const isSubjective = type === '주';
+
+  return (
+    <span
+      className={`inline-flex items-center justify-center shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold leading-none border ${
+        isSubjective
+          ? 'bg-violet-50 text-violet-600 border-violet-200/80'
+          : 'bg-teal-50 text-teal-600 border-teal-200/80'
+      }`}
+      title={isSubjective ? '주관식' : '객관식'}
+    >
+      {type}
+    </span>
+  );
+}
+
+// 주/객 최고 점수 및 뱃지를 함께 렌더링하는 컴포넌트
+function ScoreSummaryDisplay({ item }: { item: DetailSummaryItem }) {
+  const hasSub = item.subjectiveMaxScore !== null;
+  const hasObj = item.objectiveMaxScore !== null;
+
+  // 둘 다 없는 경우(예외 데이터) 기존 최고 점수 표기
+  if (!hasSub && !hasObj) {
+    return (
+      <span className={`font-bold text-sm ${getScoreColor(item.overallMaxScore)}`}>
+        최고 {item.overallMaxScore}점
+      </span>
+    );
+  }
+
+  return (
+    <div className="flex flex-col items-end gap-1">
+      {hasSub && (
+        <div className="flex items-center gap-1.5">
+          <QuestionTypeBadge type="주" />
+          <span className={`font-bold text-xs ${getScoreColor(item.subjectiveMaxScore!)}`}>
+            최고 {item.subjectiveMaxScore}점
+          </span>
+        </div>
+      )}
+      {hasObj && (
+        <div className="flex items-center gap-1.5">
+          <QuestionTypeBadge type="객" />
+          <span className={`font-bold text-xs ${getScoreColor(item.objectiveMaxScore!)}`}>
+            최고 {item.objectiveMaxScore}점
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function DetailedTab() {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedUser, setSelectedUser] = useState('전체 수험자');
   
   const [groupedData, setGroupedData] = useState<GroupedData>({});
   const [isLoading, setIsLoading] = useState(false);
-
-  const userList = ['전체 수험자', '정진명', '정민규','이예은','이예찬','오리온','강지원','강지우','언노운'];
 
   const { monday, sunday } = getWeekBoundaries(currentDate);
   const dateRangeText = `${monday.getMonth() + 1}/${String(monday.getDate()).padStart(2, '0')} ~ ${sunday.getMonth() + 1}/${String(sunday.getDate()).padStart(2, '0')}`;
@@ -121,12 +185,37 @@ export default function DetailedTab() {
       if (Array.isArray(result.data)) {
         const grouped: GroupedData = {};
 
+        const updateSummary = (
+          summary: DetailSummaryItem,
+          score: number,
+          status: string,
+          qType: QuestionType | null
+        ) => {
+          summary.count += 1;
+
+          if (score > summary.overallMaxScore) {
+            summary.overallMaxScore = score;
+            summary.status = status;
+          }
+
+          if (qType === '주') {
+            if (summary.subjectiveMaxScore === null || score > summary.subjectiveMaxScore) {
+              summary.subjectiveMaxScore = score;
+            }
+          } else if (qType === '객') {
+            if (summary.objectiveMaxScore === null || score > summary.objectiveMaxScore) {
+              summary.objectiveMaxScore = score;
+            }
+          }
+        };
+
         result.data.forEach((item: ApiResponseItem) => {
           const tester = item.TESTER;
           const date = item.DIS_TEST_DATE;
           const title = item.TEST_GRP_NM;
           const score = Number(item.TEST_SCORE) || 0;
           const status = item.USE_YN === 'Y' ? '사용' : '미사용';
+          const qType = parseQuestionType(item.MODE);
 
           if (!grouped[tester]) {
             grouped[tester] = {
@@ -144,30 +233,36 @@ export default function DetailedTab() {
 
           let dailySummary = grouped[tester].daily[date].find(s => s.title === title);
           if (!dailySummary) {
-            dailySummary = { title, count: 0, maxScore: -1, status: '미사용' };
+            dailySummary = {
+              title,
+              count: 0,
+              subjectiveMaxScore: null,
+              objectiveMaxScore: null,
+              overallMaxScore: -1,
+              status: '미사용',
+            };
             grouped[tester].daily[date].push(dailySummary);
           }
-          dailySummary.count += 1;
-          if (score > dailySummary.maxScore) {
-            dailySummary.maxScore = score;
-            dailySummary.status = status;
-          }
+          updateSummary(dailySummary, score, status, qType);
 
           let weeklySummary = grouped[tester].weekly.find(s => s.title === title);
           if (!weeklySummary) {
-            weeklySummary = { title, count: 0, maxScore: -1, status: '미사용' };
+            weeklySummary = {
+              title,
+              count: 0,
+              subjectiveMaxScore: null,
+              objectiveMaxScore: null,
+              overallMaxScore: -1,
+              status: '미사용',
+            };
             grouped[tester].weekly.push(weeklySummary);
           }
-          weeklySummary.count += 1;
-          if (score > weeklySummary.maxScore) {
-            weeklySummary.maxScore = score;
-            weeklySummary.status = status;
-          }
+          updateSummary(weeklySummary, score, status, qType);
         });
 
         // ⭐️ 설정한 우선순위에 따라 weekly 및 daily 배열 정렬 수행
         const sortItems = (a: DetailSummaryItem, b: DetailSummaryItem) => {
-          const pA = modePriority[a.title] ?? 99; // 정의되지 않은 항목은 맨 뒤로 배치
+          const pA = modePriority[a.title] ?? 99;
           const pB = modePriority[b.title] ?? 99;
           return pA - pB;
         };
@@ -222,7 +317,6 @@ export default function DetailedTab() {
           <div className="flex items-center gap-2">
             <div className="flex-1">
               <UserSelectFilter
-                users={userList}
                 selectedUser={selectedUser}
                 onChangeUser={setSelectedUser}
               />
@@ -282,18 +376,16 @@ export default function DetailedTab() {
                     {data.weekly.map((item, idx) => (
                       <div 
                         key={idx} 
-                        className="flex items-center justify-between bg-white p-3 rounded-xl text-xs transition-all border border-blue-100/60 shadow-xs"
+                        className="flex items-center justify-between gap-2 bg-white p-3 rounded-xl text-xs transition-all border border-blue-100/60 shadow-xs"
                       >
-                        <div className="font-semibold text-gray-800 text-[13px]">
+                        <div className="font-semibold text-gray-800 text-[13px] truncate">
                           {item.title}
                         </div>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 shrink-0">
                           <span className="text-gray-500 font-medium">
                             {item.count}건
                           </span>
-                          <span className={`font-bold text-sm ${getScoreColor(item.maxScore)}`}>
-                            최고 {item.maxScore}점
-                          </span>
+                          <ScoreSummaryDisplay item={item} />
                         </div>
                       </div>
                     ))}
@@ -317,10 +409,10 @@ export default function DetailedTab() {
                       {items.map((item, idx) => (
                         <div 
                           key={idx} 
-                          className="flex items-center justify-between bg-gray-50/70 hover:bg-gray-50 p-3 rounded-xl text-xs transition-all border border-gray-100/50 w-full"
+                          className="flex items-center justify-between gap-2 bg-gray-50/70 hover:bg-gray-50 p-3 rounded-xl text-xs transition-all border border-gray-100/50 w-full"
                         >
-                          <div className="space-y-0.5">
-                            <div className="font-medium text-gray-800 text-[13px]">
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="font-medium text-gray-800 text-[13px] truncate">
                               {item.title}
                             </div>
                             <div className="text-gray-500 text-[11px]">
@@ -328,10 +420,8 @@ export default function DetailedTab() {
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-3">
-                            <span className={`font-bold text-sm ${getScoreColor(item.maxScore)}`}>
-                              최고 {item.maxScore}점
-                            </span>
+                          <div className="flex items-center gap-3 shrink-0">
+                            <ScoreSummaryDisplay item={item} />
                             <span className={`px-2.5 py-1 rounded-full text-[11px] font-medium border ${
                               item.status === '사용'
                                 ? 'border-blue-300 text-blue-500 bg-blue-50'

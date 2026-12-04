@@ -1,11 +1,25 @@
+// src/components/UserSelectFilter.tsx
+
+export const DEFAULT_USER_LIST = [
+  '전체 수험자',
+  '정진명',
+  '정민규',
+  '이예은',
+  '이예찬',
+  '오리온',
+  '강지원',
+  '강지우',
+  '언노운',
+] as const;
+
 interface UserSelectFilterProps {
-  users: string[];
+  users?: readonly string[];
   selectedUser: string;
   onChangeUser: (user: string) => void;
 }
 
 export default function UserSelectFilter({
-  users,
+  users = DEFAULT_USER_LIST,
   selectedUser,
   onChangeUser,
 }: UserSelectFilterProps) {
