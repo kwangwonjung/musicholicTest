@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import DateRangeFilter from '../components/DateRangeFilter';
 import UserSelectFilter from '../components/UserSelectFilter';
-import { getScoreColor } from '../utils/scoreUtils'; // ⭐️ 공통 유틸 함수 임포트[cite: 12]
+import { getScoreColor } from '../utils/scoreUtils'; // ⭐️ 공통 유틸 함수 임포트
 
 interface ApiResponseItem {
   SEQ: number;
@@ -38,6 +38,7 @@ interface TesterProcessedData {
   weekly: DetailSummaryItem[];
   daily: TesterDailyGroup;
   totalTesterCount: number;
+  weeklySubjectCount: number; // ⭐️ 주간 합계 과목 건수
 }
 
 interface GroupedData {
@@ -221,7 +222,8 @@ export default function DetailedTab() {
             grouped[tester] = {
               weekly: [],
               daily: {},
-              totalTesterCount: 0
+              totalTesterCount: 0,
+              weeklySubjectCount: 0,
             };
           }
 
@@ -260,7 +262,7 @@ export default function DetailedTab() {
           updateSummary(weeklySummary, score, status, qType);
         });
 
-        // ⭐️ 설정한 우선순위에 따라 weekly 및 daily 배열 정렬 수행
+        // ⭐️ 설정한 우선순위에 따라 weekly 및 daily 배열 정렬 수행 + 주간 과목 수 반영
         const sortItems = (a: DetailSummaryItem, b: DetailSummaryItem) => {
           const pA = modePriority[a.title] ?? 99;
           const pB = modePriority[b.title] ?? 99;
@@ -269,6 +271,7 @@ export default function DetailedTab() {
 
         Object.keys(grouped).forEach((tester) => {
           grouped[tester].weekly.sort(sortItems);
+          grouped[tester].weeklySubjectCount = grouped[tester].weekly.length;
           Object.keys(grouped[tester].daily).forEach((date) => {
             grouped[tester].daily[date].sort(sortItems);
           });
@@ -369,8 +372,13 @@ export default function DetailedTab() {
               {/* 주간 합계 영역 */}
               {data.weekly && data.weekly.length > 0 && (
                 <div className="bg-blue-50/50 p-3.5 rounded-2xl border border-blue-100/80 space-y-2">
-                  <div className="text-xs font-bold text-blue-600 flex items-center gap-1.5 px-1">
-                    <span>📊 주간 합계</span>
+                  <div className="flex items-center justify-between px-1">
+                    <div className="text-xs font-bold text-blue-600 flex items-center gap-1.5">
+                      <span>📊 주간 합계</span>
+                    </div>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100/80 text-blue-700">
+                      {data.weeklySubjectCount}과목
+                    </span>
                   </div>
                   <div className="space-y-2">
                     {data.weekly.map((item, idx) => (
@@ -448,4 +456,4 @@ export default function DetailedTab() {
       </div>
     </div>
   );
-}
+} 
