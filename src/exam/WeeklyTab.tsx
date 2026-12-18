@@ -1,4 +1,5 @@
 // src/exam/WeeklyTab.tsx
+// 주별 Tab
 import { useState, useEffect } from 'react';
 import StatusFilter from '../components/StatusFilter';
 import DateRangeFilter from '../components/DateRangeFilter';

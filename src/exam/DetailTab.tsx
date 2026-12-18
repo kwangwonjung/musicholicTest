@@ -1,4 +1,5 @@
 // src/exam/DetailedTab.tsx
+// 
 import { useState, useEffect } from 'react';
 import DateRangeFilter from '../components/DateRangeFilter';
 import UserSelectFilter from '../components/UserSelectFilter';
@@ -39,6 +40,8 @@ interface TesterProcessedData {
   daily: TesterDailyGroup;
   totalTesterCount: number;
   weeklySubjectCount: number; // ⭐️ 주간 합계 과목 건수
+  subjectiveCount: number;    // ⭐️ 주간 과목 기준 주관식 개수 (객+주 동시 존재 시 주 +1)
+  objectiveCount: number;     // ⭐️ 주간 과목 기준 객관식 개수
 }
 
 interface GroupedData {
@@ -68,14 +71,14 @@ const formatDate = (date: Date) => {
   return `${year}-${month}-${day}`;
 };
 
-// ⭐️ 시험 모드별 우선순위 정의 맵핑
-const modePriority: { [key: string]: number } = {
-  '주관식 (한 → 영)': 1,
-  '주관식': 2,
-  '주관식 (영 → 한)': 3,
-  '객관식 (한 → 영)': 4,
-  '객관식 (영 → 한)': 5,
-  '객관식': 6,
+// 과목명 기준 정렬 (숫자/한글/영문 자연 정렬, 예: 800.32 -> 800.33 -> 800.34 -> 바빠34.44 -> 바빠34.45)
+const sortBySubjectTitle = (a: DetailSummaryItem, b: DetailSummaryItem) => {
+  const titleCompare = a.title.localeCompare(b.title, 'ko', {
+    numeric: true,
+    sensitivity: 'base',
+  });
+  if (titleCompare !== 0) return titleCompare;
+  return a.title.localeCompare(b.title);
 };
 
 // MODE 값이 '주관식'으로 시작하면 '주', '객관식'으로 시작하면 '객'
@@ -99,6 +102,52 @@ function QuestionTypeBadge({ type }: { type: QuestionType }) {
       title={isSubjective ? '주관식' : '객관식'}
     >
       {type}
+    </span>
+  );
+}
+
+// 주간 합계 옆 객/주 뱃지 + 건수 표기
+function WeeklyModeCountDisplay({
+  objectiveCount,
+  subjectiveCount,
+}: {
+  objectiveCount: number;
+  subjectiveCount: number;
+}) {
+  const hasObj = objectiveCount > 0;
+  const hasSub = subjectiveCount > 0;
+
+  if (!hasObj && !hasSub) return null;
+
+  if (hasObj && hasSub) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold">
+        <span className="inline-flex items-center gap-1 text-teal-600">
+          <QuestionTypeBadge type="객" />
+          <span>{objectiveCount}개</span>
+        </span>
+        <span className="text-gray-300">·</span>
+        <span className="inline-flex items-center gap-1 text-violet-600">
+          <QuestionTypeBadge type="주" />
+          <span>{subjectiveCount}개</span>
+        </span>
+      </span>
+    );
+  }
+
+  if (hasSub) {
+    return (
+      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-600">
+        <QuestionTypeBadge type="주" />
+        <span>{subjectiveCount}개</span>
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-600">
+      <QuestionTypeBadge type="객" />
+      <span>{objectiveCount}개</span>
     </span>
   );
 }
@@ -224,6 +273,8 @@ export default function DetailedTab() {
               daily: {},
               totalTesterCount: 0,
               weeklySubjectCount: 0,
+              subjectiveCount: 0,
+              objectiveCount: 0,
             };
           }
 
@@ -262,18 +313,31 @@ export default function DetailedTab() {
           updateSummary(weeklySummary, score, status, qType);
         });
 
-        // ⭐️ 설정한 우선순위에 따라 weekly 및 daily 배열 정렬 수행 + 주간 과목 수 반영
-        const sortItems = (a: DetailSummaryItem, b: DetailSummaryItem) => {
-          const pA = modePriority[a.title] ?? 99;
-          const pB = modePriority[b.title] ?? 99;
-          return pA - pB;
-        };
-
+        // ⭐️ 과목명(title) 기준으로 weekly 및 daily 배열 정렬 + 과목당 최대 1개(객+주 동시 존재 시 주 +1) 집계
         Object.keys(grouped).forEach((tester) => {
-          grouped[tester].weekly.sort(sortItems);
-          grouped[tester].weeklySubjectCount = grouped[tester].weekly.length;
-          Object.keys(grouped[tester].daily).forEach((date) => {
-            grouped[tester].daily[date].sort(sortItems);
+          const testerData = grouped[tester];
+          testerData.weekly.sort(sortBySubjectTitle);
+          testerData.weeklySubjectCount = testerData.weekly.length;
+
+          let objSubjects = 0;
+          let subSubjects = 0;
+          testerData.weekly.forEach((item) => {
+            const hasObj = item.objectiveMaxScore !== null;
+            const hasSub = item.subjectiveMaxScore !== null;
+
+            if (hasObj && hasSub) {
+              subSubjects += 1;
+            } else if (hasSub) {
+              subSubjects += 1;
+            } else if (hasObj) {
+              objSubjects += 1;
+            }
+          });
+          testerData.objectiveCount = objSubjects;
+          testerData.subjectiveCount = subSubjects;
+
+          Object.keys(testerData.daily).forEach((date) => {
+            testerData.daily[date].sort(sortBySubjectTitle);
           });
         });
 
@@ -372,11 +436,17 @@ export default function DetailedTab() {
               {/* 주간 합계 영역 */}
               {data.weekly && data.weekly.length > 0 && (
                 <div className="bg-blue-50/50 p-3.5 rounded-2xl border border-blue-100/80 space-y-2">
-                  <div className="flex items-center justify-between px-1">
-                    <div className="text-xs font-bold text-blue-600 flex items-center gap-1.5">
-                      <span>📊 주간 합계</span>
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="text-xs font-bold text-blue-600 flex items-center gap-1.5 shrink-0">
+                        <span>📊 주간 합계</span>
+                      </div>
+                      <WeeklyModeCountDisplay
+                        objectiveCount={data.objectiveCount}
+                        subjectiveCount={data.subjectiveCount}
+                      />
                     </div>
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100/80 text-blue-700">
+                    <span className="inline-flex items-center shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100/80 text-blue-700">
                       {data.weeklySubjectCount}과목
                     </span>
                   </div>
@@ -456,4 +526,4 @@ export default function DetailedTab() {
       </div>
     </div>
   );
-} 
+}
