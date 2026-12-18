@@ -1,11 +1,18 @@
 // src/exam/WeeklyTab.tsx
 // 주별 Tab
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import StatusFilter from '../components/StatusFilter';
 import DateRangeFilter from '../components/DateRangeFilter';
 import UserSelectFilter, { DEFAULT_USER_LIST } from '../components/UserSelectFilter';
 import RecordList from '../components/RecordList';
-import type { RecordType } from '../types/record'; 
+import type { RecordType } from '../types/record';
+
+type SortOrderType = 'time' | 'name';
+
+const ORDER_MAP: Record<SortOrderType, string> = {
+  time: 'TEST_DATE.desc,TEST_SCORE.asc',
+  name: 'DIS_TEST_DATE.desc,TEST_GRP_NM.asc,TEST_DATE.desc,TEST_SCORE.asc',
+};
 
 interface ApiResponseItem {
   SEQ: number;
@@ -23,19 +30,27 @@ interface ApiResponseItem {
   HINT_CNT: number;
 }
 
+interface SelectTestRstRequestBody {
+  startDate: string;
+  endDate: string;
+  order: string;
+  useYn?: 'Y' | 'N';
+  tester?: string;
+}
+
 const getWeekBoundaries = (date: Date) => {
   const target = new Date(date);
   const day = target.getDay();
   const diffToMonday = target.getDate() - day + (day === 0 ? -6 : 1);
-  
+
   const monday = new Date(target);
   monday.setDate(diffToMonday);
   monday.setHours(0, 0, 0, 0);
-  
+
   const sunday = new Date(monday);
   sunday.setDate(monday.getDate() + 6);
   sunday.setHours(23, 59, 59, 999);
-  
+
   return { monday, sunday };
 };
 
@@ -56,12 +71,13 @@ const getInitialUser = () => {
 export default function WeeklyTab() {
   const [status, setStatus] = useState('전체');
   const [currentDate, setCurrentDate] = useState(new Date());
-  
-  // ⭐️ URL 쿼리 파라미터의 tester 값을 초기값으로 설정
+
+  // URL 쿼리 파라미터의 tester 값을 초기값으로 설정
   const [selectedUser, setSelectedUser] = useState(getInitialUser);
-  
+  const [sortOrder, setSortOrder] = useState<SortOrderType>('time');
+
   const [records, setRecords] = useState<RecordType[]>([]);
-  const [originalRecords, setOriginalRecords] = useState<RecordType[]>([]); 
+  const [originalRecords, setOriginalRecords] = useState<RecordType[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
   const [isEditMode, setIsEditMode] = useState(false);
@@ -69,20 +85,21 @@ export default function WeeklyTab() {
   const [passwordInput, setPasswordInput] = useState('');
 
   const { monday, sunday } = getWeekBoundaries(currentDate);
+  const startDateStr = formatDate(monday);
+
+  const apiEndDate = new Date(sunday);
+  apiEndDate.setDate(apiEndDate.getDate() + 1);
+  const endDateStr = formatDate(apiEndDate);
+
   const dateRangeText = `${monday.getMonth() + 1}/${String(monday.getDate()).padStart(2, '0')} ~ ${sunday.getMonth() + 1}/${String(sunday.getDate()).padStart(2, '0')}`;
 
-  const fetchExamStatus = async () => {
+  const fetchExamStatus = useCallback(async () => {
     setIsLoading(true);
     try {
-      const startDateStr = formatDate(monday);
-      
-      const apiEndDate = new Date(sunday);
-      apiEndDate.setDate(apiEndDate.getDate() + 1);
-      const endDateStr = formatDate(apiEndDate);
-
-      const requestBody: any = {
+      const requestBody: SelectTestRstRequestBody = {
         startDate: startDateStr,
         endDate: endDateStr,
+        order: ORDER_MAP[sortOrder],
       };
 
       if (status === '사용') {
@@ -104,13 +121,13 @@ export default function WeeklyTab() {
         },
         body: JSON.stringify(requestBody),
       });
-      
+
       const result = await response.json();
 
       if (!response.ok || !result.success) {
         throw new Error(result.message || '데이터를 불러오는데 실패했습니다.');
       }
-      
+
       if (Array.isArray(result.data)) {
         const mappedData: RecordType[] = result.data.map((item: ApiResponseItem) => ({
           id: item.SEQ,
@@ -125,32 +142,68 @@ export default function WeeklyTab() {
         }));
 
         setRecords(mappedData);
-        setOriginalRecords(JSON.parse(JSON.stringify(mappedData))); 
+        setOriginalRecords(mappedData.map((row) => ({ ...row })));
       }
     } catch (error) {
       console.error('API 호출 에러:', error);
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [startDateStr, endDateStr, sortOrder, status, selectedUser]);
 
   useEffect(() => {
     fetchExamStatus();
-  }, [currentDate, status, selectedUser]);
+  }, [fetchExamStatus]);
+
+  const confirmDiscardIfEditing = () => {
+    if (!isEditMode) return true;
+    const hasChanges = records.some((record) => {
+      const original = originalRecords.find((orig) => orig.id === record.id);
+      if (!original) return false;
+      return record.name !== original.name || record.status !== original.status;
+    });
+    if (!hasChanges) {
+      setIsEditMode(false);
+      return true;
+    }
+    const confirmed = window.confirm('수정 중인 내용이 있습니다. 저장하지 않고 조건을 변경하시겠습니까?');
+    if (confirmed) {
+      setIsEditMode(false);
+    }
+    return confirmed;
+  };
+
+  const handleStatusChange = (nextStatus: string) => {
+    if (!confirmDiscardIfEditing()) return;
+    setStatus(nextStatus);
+  };
+
+  const handleUserFilterChange = (nextUser: string) => {
+    if (!confirmDiscardIfEditing()) return;
+    setSelectedUser(nextUser);
+  };
+
+  const handleSortOrderChange = (nextOrder: SortOrderType) => {
+    if (!confirmDiscardIfEditing()) return;
+    setSortOrder(nextOrder);
+  };
 
   const handlePrevWeek = () => {
+    if (!confirmDiscardIfEditing()) return;
     const prev = new Date(currentDate);
     prev.setDate(prev.getDate() - 7);
     setCurrentDate(prev);
   };
 
   const handleNextWeek = () => {
+    if (!confirmDiscardIfEditing()) return;
     const next = new Date(currentDate);
     next.setDate(next.getDate() + 7);
     setCurrentDate(next);
   };
 
   const handleThisWeek = () => {
+    if (!confirmDiscardIfEditing()) return;
     setCurrentDate(new Date());
   };
 
@@ -166,22 +219,24 @@ export default function WeeklyTab() {
   };
 
   const handleUserChange = (id: number, newName: string) => {
-    setRecords(prev => prev.map(item => item.id === id ? { ...item, name: newName } : item));
+    setRecords((prev) => prev.map((item) => (item.id === id ? { ...item, name: newName } : item)));
   };
 
   const handleStatusToggle = (id: number) => {
-    setRecords(prev => prev.map(item => {
-      if (item.id === id) {
-        const nextStatus = item.status === '사용' ? '미사용' : '사용';
-        return { ...item, status: nextStatus };
-      }
-      return item;
-    }));
+    setRecords((prev) =>
+      prev.map((item) => {
+        if (item.id === id) {
+          const nextStatus = item.status === '사용' ? '미사용' : '사용';
+          return { ...item, status: nextStatus };
+        }
+        return item;
+      })
+    );
   };
 
   const handleSaveComplete = async () => {
     const modifiedItems = records.filter((record) => {
-      const original = originalRecords.find(orig => orig.id === record.id);
+      const original = originalRecords.find((orig) => orig.id === record.id);
       if (!original) return false;
       return record.name !== original.name || record.status !== original.status;
     });
@@ -195,7 +250,7 @@ export default function WeeklyTab() {
       setIsLoading(true);
       const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
-      const payload = modifiedItems.map(item => ({
+      const payload = modifiedItems.map((item) => ({
         SEQ: item.id,
         TESTER: item.name,
         USE_YN: item.status === '사용' ? 'Y' : 'N',
@@ -231,45 +286,73 @@ export default function WeeklyTab() {
       {/* 상단 고정 영역 (필터 + 좌측 총 건수 / 우측 수정모드 버튼) */}
       <div className="shrink-0">
         <div className="bg-white p-4 rounded-2xl shadow-sm mb-2 space-y-4">
-          <StatusFilter selectedStatus={status} onChangeStatus={setStatus} />
+          <StatusFilter selectedStatus={status} onChangeStatus={handleStatusChange} />
           <DateRangeFilter
             dateRange={dateRangeText}
             onPrev={handlePrevWeek}
             onNext={handleNextWeek}
             onThisWeek={handleThisWeek}
           />
-          
+
           {/* UserSelectFilter와 독립된 돋보기 버튼 가로 배치 */}
           <div className="flex items-center gap-2">
             <div className="flex-1">
               <UserSelectFilter
                 selectedUser={selectedUser}
-                onChangeUser={setSelectedUser}
+                onChangeUser={handleUserFilterChange}
               />
             </div>
-            
+
             <button
               onClick={fetchExamStatus}
               className="shrink-0 flex items-center justify-center w-[36px] h-[36px] bg-blue-600 text-white rounded-xl shadow-sm hover:bg-blue-700 transition-colors cursor-pointer"
               title="조회"
             >
-              <svg 
-                xmlns="http://www.w3.org/2000/svg" 
-                className="h-5 w-5" 
-                fill="none" 
-                viewBox="0 0 24 24" 
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                className="h-5 w-5"
+                fill="none"
+                viewBox="0 0 24 24"
                 stroke="currentColor"
               >
-                <path 
-                  strokeLinecap="round" 
-                  strokeLinejoin="round" 
-                  strokeWidth={2} 
-                  d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" 
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
                 />
               </svg>
             </button>
           </div>
-          
+
+          {/* 정렬기준 라디오 박스 */}
+          <div className="flex items-center gap-3 text-sm pt-0.5">
+            <span className="w-16 shrink-0 font-medium text-gray-600">정렬기준</span>
+            <div className="flex items-center gap-4">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer text-gray-700">
+                <input
+                  type="radio"
+                  name="weeklySortOrder"
+                  value="time"
+                  checked={sortOrder === 'time'}
+                  onChange={() => handleSortOrderChange('time')}
+                  className="accent-blue-600 cursor-pointer"
+                />
+                <span>시험시간</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer text-gray-700">
+                <input
+                  type="radio"
+                  name="weeklySortOrder"
+                  value="name"
+                  checked={sortOrder === 'name'}
+                  onChange={() => handleSortOrderChange('name')}
+                  className="accent-blue-600 cursor-pointer"
+                />
+                <span>명칭</span>
+              </label>
+            </div>
+          </div>
         </div>
 
         {/* 좌측 총 건수, 우측 수정모드 버튼 배치 */}
@@ -303,8 +386,8 @@ export default function WeeklyTab() {
             데이터를 처리하는 중입니다...
           </div>
         ) : records.length > 0 ? (
-          <RecordList 
-            records={records} 
+          <RecordList
+            records={records}
             isEditMode={isEditMode}
             userList={[...DEFAULT_USER_LIST]}
             onUserChange={handleUserChange}
@@ -323,7 +406,7 @@ export default function WeeklyTab() {
           <div className="bg-white w-full max-w-sm rounded-2xl p-6 shadow-xl space-y-4">
             <h3 className="font-bold text-gray-800 text-base">수정모드 비밀번호 입력</h3>
             <p className="text-xs text-gray-500">수정 권한 비밀번호를 입력해주세요.</p>
-            
+
             <form onSubmit={handlePasswordSubmit} className="space-y-4">
               <input
                 type="password"
