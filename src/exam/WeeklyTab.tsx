@@ -1,6 +1,6 @@
 // src/exam/WeeklyTab.tsx
 // 주별 Tab
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import StatusFilter from '../components/StatusFilter';
 import DateRangeFilter from '../components/DateRangeFilter';
 import UserSelectFilter, { DEFAULT_USER_LIST } from '../components/UserSelectFilter';
@@ -8,11 +8,54 @@ import RecordList from '../components/RecordList';
 import type { RecordType } from '../types/record';
 
 type SortOrderType = 'time' | 'name';
+type QuestionType = '주' | '객';
 
 const ORDER_MAP: Record<SortOrderType, string> = {
   time: 'TEST_DATE.desc,TEST_SCORE.asc',
   name: 'DIS_TEST_DATE.desc,TEST_GRP_NM.asc,TEST_DATE.desc,TEST_SCORE.asc',
 };
+
+// DetailTab.tsx와 동일한 모드(주관식/객관식) 텍스트 및 배지 색상
+export const MODE_TEXT_COLORS = {
+  subjective: 'text-violet-600', // 주관식 (한 → 영), 주관식
+  objective: 'text-teal-600',    // 객관식
+} as const;
+
+export const MODE_BADGE_CLASSES = {
+  subjective: 'bg-violet-50 text-violet-600 border-violet-200/80',
+  objective: 'bg-teal-50 text-teal-600 border-teal-200/80',
+} as const;
+
+export const getModeTextColor = (mode?: string): string => {
+  const trimmed = (mode || '').trim();
+  if (trimmed.startsWith('주관식')) return MODE_TEXT_COLORS.subjective;
+  if (trimmed.startsWith('객관식')) return MODE_TEXT_COLORS.objective;
+  return 'text-gray-700';
+};
+
+const parseQuestionType = (mode?: string): QuestionType | null => {
+  const trimmed = (mode || '').trim();
+  if (trimmed.startsWith('주관식')) return '주';
+  if (trimmed.startsWith('객관식')) return '객';
+  return null;
+};
+
+function QuestionTypeBadge({ type }: { type: QuestionType }) {
+  const isSubjective = type === '주';
+
+  return (
+    <span
+      className={`inline-flex items-center justify-center shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold leading-none border ${
+        isSubjective
+          ? 'bg-violet-50 text-violet-600 border-violet-200/80'
+          : 'bg-teal-50 text-teal-600 border-teal-200/80'
+      }`}
+      title={isSubjective ? '주관식' : '객관식'}
+    >
+      {type}
+    </span>
+  );
+}
 
 interface ApiResponseItem {
   SEQ: number;
@@ -92,6 +135,17 @@ export default function WeeklyTab() {
   const endDateStr = formatDate(apiEndDate);
 
   const dateRangeText = `${monday.getMonth() + 1}/${String(monday.getDate()).padStart(2, '0')} ~ ${sunday.getMonth() + 1}/${String(sunday.getDate()).padStart(2, '0')}`;
+
+  const { objectiveCount, subjectiveCount } = useMemo(() => {
+    let obj = 0;
+    let sub = 0;
+    records.forEach((record) => {
+      const qType = parseQuestionType(record.mode);
+      if (qType === '객') obj += 1;
+      else if (qType === '주') sub += 1;
+    });
+    return { objectiveCount: obj, subjectiveCount: sub };
+  }, [records]);
 
   const fetchExamStatus = useCallback(async () => {
     setIsLoading(true);
@@ -357,8 +411,23 @@ export default function WeeklyTab() {
 
         {/* 좌측 총 건수, 우측 수정모드 버튼 배치 */}
         <div className="flex justify-between items-center mb-3 px-1">
-          <div className="text-xs font-medium text-gray-500">
-            총 건수: <span className="font-bold text-gray-800">{records.length}건</span>
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 flex-wrap">
+            <span>
+              총 건수: <span className="font-bold text-gray-800">{records.length}건</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span>(</span>
+              <span className="inline-flex items-center gap-0.5 text-teal-600 font-semibold">
+                <QuestionTypeBadge type="객" />
+                <span>: {objectiveCount}건</span>
+              </span>
+              <span>,</span>
+              <span className="inline-flex items-center gap-0.5 text-violet-600 font-semibold">
+                <QuestionTypeBadge type="주" />
+                <span>: {subjectiveCount}건</span>
+              </span>
+              <span>)</span>
+            </span>
           </div>
 
           {isEditMode ? (
@@ -392,6 +461,7 @@ export default function WeeklyTab() {
             userList={[...DEFAULT_USER_LIST]}
             onUserChange={handleUserChange}
             onStatusToggle={handleStatusToggle}
+            getModeTextColor={getModeTextColor}
           />
         ) : (
           <div className="text-center py-10 text-gray-400 bg-white rounded-2xl border border-gray-100">
